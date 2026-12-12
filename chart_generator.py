@@ -1,13 +1,51 @@
+from datetime import datetime
+from enum import Enum
 import os
 import textwrap
-from datetime import datetime
+import matplotlib
 import numpy as np
 import pandas as pd
-import matplotlib
+
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
+import matplotlib.pyplot as plt
+
+
+class ChartColor(str, Enum):
+    # Stage Primary Colors (Badges, Heatmap Cells, Legends)
+    STAGE_2A = "#16a34a"        # Emerald Green (Buy Zone)
+    STAGE_2B = "#0284c7"        # Sky Blue (Extended)
+    STAGE_1B_WEAK = "#6ee7b7"   # Mint Green (Early Breakout / Weak RS)
+    STAGE_1_3_CHOP = "#f59e0b"  # Amber (Base / Top / Chop)
+    STAGE_4 = "#dc2626"         # Red (Avoid / Exit)
+    MISSING_DATA = "#e5e7eb"    # Light Gray
+
+    # Stage Card Soft Backgrounds
+    BG_STAGE_2A = "#ecfdf5"
+    BG_STAGE_2B = "#f0f9ff"
+    BG_STAGE_4 = "#fef2f2"
+    BG_NEUTRAL = "#fffbeb"
+
+    # Chart Indicators & UI
+    PRICE_CLOSE = "#111827"     # Dark Slate / Near Black
+    SMA_10W = "#10b981"         # Teal Green
+    SMA_30W = "#2563eb"         # Royal Blue
+    RESISTANCE_20W = "#7c3aed"  # Violet
+    VOLUME_AVG = "#374151"      # Charcoal
+    CARD_BG = "#f8fafc"         # Off-White
+    CARD_BORDER = "#cbd5e1"     # Cool Gray
+
+
+def _get_stage_theme(stage: str) -> tuple[str, str]:
+    """Returns (primary_color, soft_background_color) for a given stage string."""
+    if "Stage 2A" in stage:
+        return ChartColor.STAGE_2A, ChartColor.BG_STAGE_2A
+    if "Stage 2B" in stage:
+        return ChartColor.STAGE_2B, ChartColor.BG_STAGE_2B
+    if "Stage 4" in stage:
+        return ChartColor.STAGE_4, ChartColor.BG_STAGE_4
+    return ChartColor.STAGE_1_3_CHOP, ChartColor.BG_NEUTRAL
 
 
 def save_stage_chart(
@@ -16,7 +54,7 @@ def save_stage_chart(
     analysis: dict,
     ticker_history: pd.DataFrame | None = None,
     forecast_weeks: int = 8,
-    output_dir: str = "output"
+    output_dir: str = "output",
 ) -> str:
     """
     Generates an individual ticker chart combining:
@@ -24,10 +62,10 @@ def save_stage_chart(
     - Historical Stage 2A (Buy) & Stage 4 (Exit) markers from stage_history.csv
     - 10W SMA, 30W SMA, 20W Resistance, ATR Exit Floor, and 8-week trend cone
     """
-    output_dir = f"{output_dir}/child"
-    os.makedirs(output_dir, exist_ok=True)
+    child_dir = os.path.join(output_dir, "child")
+    os.makedirs(child_dir, exist_ok=True)
     clean_ticker = ticker.replace(".", "_").replace("^", "")
-    file_path = os.path.join(output_dir, f"{clean_ticker}.png")
+    file_path = os.path.join(child_dir, f"{clean_ticker}.png")
 
     plot_df = weekly_df.tail(52).copy()
 
@@ -43,19 +81,7 @@ def save_stage_chart(
     transition_flag = analysis.get("Transition", "")
     human_summary = analysis["Human_Summary"]
 
-    # Color badge based on stage
-    if "Stage 2A" in stage:
-        badge_color = "#1b8a5a"
-        banner_bg = "#ecfdf5"
-    elif "Stage 2B" in stage:
-        badge_color = "#0284c7"
-        banner_bg = "#f0f9ff"
-    elif "Stage 4" in stage:
-        badge_color = "#d64545"
-        banner_bg = "#fef2f2"
-    else:
-        badge_color = "#d9822b"
-        banner_bg = "#fffbeb"
+    badge_color, banner_bg = _get_stage_theme(stage)
 
     # Weekly step for 30W SMA projection
     prev_4w_sma = float(plot_df["SMA_30W"].iloc[-5])
@@ -63,9 +89,13 @@ def save_stage_chart(
 
     # Future dates & projected lines
     last_date = plot_df.index[-1]
-    future_dates = pd.date_range(start=last_date, periods=forecast_weeks + 1, freq="W-FRI")
+    future_dates = pd.date_range(
+        start=last_date, periods=forecast_weeks + 1, freq="W-FRI"
+    )
 
-    future_sma = [latest_sma30 + (weekly_sma_step * i) for i in range(forecast_weeks + 1)]
+    future_sma = [
+        latest_sma30 + (weekly_sma_step * i) for i in range(forecast_weeks + 1)
+    ]
     atr_offset = max(latest_sma30 - latest_exit, latest_sma30 * 0.02)
     future_exit = [val - atr_offset for val in future_sma]
     avg_spread = (plot_df["Close"].tail(12) - plot_df["SMA_30W"].tail(12)).mean()
@@ -74,73 +104,86 @@ def save_stage_chart(
     # Build figure
     plt.style.use("seaborn-v0_8-whitegrid")
     fig, (ax_banner, ax1, ax2) = plt.subplots(
-        3, 1,
+        3,
+        1,
         figsize=(12.5, 9.2),
-        gridspec_kw={"height_ratios": [0.95, 3.3, 1.0]}
+        gridspec_kw={"height_ratios": [0.95, 3.3, 1.0]},
     )
 
     # --- Top Human-Readable Action Card ---
     ax_banner.set_axis_off()
     wrapped_text = textwrap.fill(human_summary, width=112)
     flip_tag = f"   |   {transition_flag}" if transition_flag else ""
-    card_title = f"DEPLOY {deploy_pct}% NOW   |   {stage.upper()} (WEEK {streak_weeks}){flip_tag}"
+    card_title = (
+        f"DEPLOY {deploy_pct}% NOW   |   {stage.upper()} (WEEK"
+        f" {streak_weeks}){flip_tag}"
+    )
 
     ax_banner.text(
-        0.01, 0.50,
+        0.01,
+        0.50,
         f"{card_title}\n{wrapped_text}",
         transform=ax_banner.transAxes,
         fontsize=9.8,
         verticalalignment="center",
-        color="#111827",
+        color=ChartColor.PRICE_CLOSE,
         linespacing=1.45,
         bbox=dict(
             boxstyle="round,pad=0.6",
             facecolor=banner_bg,
             edgecolor=badge_color,
-            linewidth=2
-        )
+            linewidth=2,
+        ),
     )
 
     # --- Main Price, Historical Signals & Trend Chart ---
-    ax1.plot(plot_df.index, plot_df["Close"], label="Weekly Close", color="#111827", linewidth=2)
+    ax1.plot(
+        plot_df.index,
+        plot_df["Close"],
+        label="Weekly Close",
+        color=ChartColor.PRICE_CLOSE,
+        linewidth=2,
+    )
     ax1.plot(
         plot_df.index,
         plot_df["SMA_10W"],
         label="10-Week SMA (Pullback Guide)",
-        color="#10b981",
+        color=ChartColor.SMA_10W,
         linestyle="-.",
-        linewidth=1.4
+        linewidth=1.4,
     )
     ax1.plot(
         plot_df.index,
         plot_df["SMA_30W"],
         label="30-Week SMA (Core Trend)",
-        color="#2563eb",
-        linewidth=2.3
+        color=ChartColor.SMA_30W,
+        linewidth=2.3,
     )
     ax1.plot(
         plot_df.index,
         plot_df["Exit_Line"],
         label="ATR Trailing Exit Floor",
-        color="#dc2626",
+        color=ChartColor.STAGE_4,
         linestyle=":",
-        linewidth=1.6
+        linewidth=1.6,
     )
 
     # Horizontal 20-Week Resistance Ceiling
     ax1.axhline(
         y=resistance_20w,
-        color="#7c3aed",
+        color=ChartColor.RESISTANCE_20W,
         linestyle="--",
         linewidth=1.2,
         alpha=0.75,
-        label=f"20W Resistance ({resistance_20w:.2f})"
+        label=f"20W Resistance ({resistance_20w:.2f})",
     )
 
     # Overlay Historical Stage Transition Triggers from stage_history.csv
     if ticker_history is not None and not ticker_history.empty:
         hist = ticker_history.copy()
-        hist["Date_DT"] = pd.to_datetime(hist["Confirmed_Week"], format="%d-%m-%Y", errors="coerce")
+        hist["Date_DT"] = pd.to_datetime(
+            hist["Confirmed_Week"], format="%d-%m-%Y", errors="coerce"
+        )
         hist = hist.dropna(subset=["Date_DT"]).sort_values("Date_DT")
         hist["Prev_Stage"] = hist["Stage"].shift(1)
 
@@ -152,26 +195,38 @@ def save_stage_chart(
             curr_s = str(hrow["Stage"])
             prev_s = str(hrow["Prev_Stage"])
             if "Stage 2A" in curr_s and "Stage 2A" not in prev_s:
-                ax1.axvline(dt, color="#16a34a", linestyle="--", alpha=0.55, linewidth=1.1)
+                ax1.axvline(
+                    dt,
+                    color=ChartColor.STAGE_2A,
+                    linestyle="--",
+                    alpha=0.55,
+                    linewidth=1.1,
+                )
                 ax1.text(
                     dt,
                     plot_df["High"].max(),
                     " 2A Buy",
-                    color="#15803d",
+                    color=ChartColor.STAGE_2A,
                     fontsize=7.5,
                     fontweight="bold",
-                    va="top"
+                    va="top",
                 )
             elif "Stage 4" in curr_s and "Stage 4" not in prev_s:
-                ax1.axvline(dt, color="#dc2626", linestyle="--", alpha=0.55, linewidth=1.1)
+                ax1.axvline(
+                    dt,
+                    color=ChartColor.STAGE_4,
+                    linestyle="--",
+                    alpha=0.55,
+                    linewidth=1.1,
+                )
                 ax1.text(
                     dt,
                     plot_df["High"].max(),
                     " S4 Exit",
-                    color="#b91c1c",
+                    color=ChartColor.STAGE_4,
                     fontsize=7.5,
                     fontweight="bold",
-                    va="top"
+                    va="top",
                 )
 
     # Future Projected Trendlines & Cone
@@ -179,17 +234,17 @@ def save_stage_chart(
         future_dates,
         future_sma,
         label=f"Projected 30W SMA ({forecast_weeks}W)",
-        color="#2563eb",
+        color=ChartColor.SMA_30W,
         linestyle="--",
-        alpha=0.85
+        alpha=0.85,
     )
     ax1.plot(
         future_dates,
         future_exit,
         label="Projected ATR Exit",
-        color="#dc2626",
+        color=ChartColor.STAGE_4,
         linestyle="--",
-        alpha=0.85
+        alpha=0.85,
     )
     ax1.fill_between(
         future_dates,
@@ -197,35 +252,54 @@ def save_stage_chart(
         future_upper,
         color=badge_color,
         alpha=0.10,
-        label="Projected Trend Zone"
+        label="Projected Trend Zone",
     )
 
     # Annotate Current Close, 10W Pullback Target, and ATR Exit Level
-    ax1.scatter([last_date], [latest_close], color="#111827", zorder=5)
+    ax1.scatter([last_date], [latest_close], color=ChartColor.PRICE_CLOSE, zorder=5)
     ax1.annotate(
-        f"Close: {latest_close:.2f}\n10W Buy Zone: ~{latest_sma10:.2f}\nATR Exit: < {latest_exit:.2f}",
+        (
+            f"Close: {latest_close:.2f}\n10W Buy Zone: ~{latest_sma10:.2f}\nATR"
+            f" Exit: < {latest_exit:.2f}"
+        ),
         xy=(last_date, latest_close),
         xytext=(12, 8),
         textcoords="offset points",
         fontsize=8.5,
         fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="white", edgecolor=badge_color, lw=1.5)
+        bbox=dict(
+            boxstyle="round,pad=0.35",
+            facecolor="white",
+            edgecolor=badge_color,
+            lw=1.5,
+        ),
     )
 
     ax1.set_title(
         f"{ticker}  |  Confirmed Friday Close: {candle_date}",
         fontsize=12,
         fontweight="bold",
-        loc="left"
+        loc="left",
     )
     ax1.set_ylabel("Price")
     ax1.legend(loc="upper left", fontsize=8, ncol=2)
     ax1.tick_params(labelbottom=False)
 
     # --- Volume Subplot ---
-    vol_colors = ["#1b8a5a" if c >= o else "#d64545" for c, o in zip(plot_df["Close"], plot_df["Open"])]
-    ax2.bar(plot_df.index, plot_df["Volume"], color=vol_colors, width=4, alpha=0.75)
-    ax2.plot(plot_df.index, plot_df["Volume"].rolling(10).mean(), color="#374151", linewidth=1.2, label="10W Avg Vol")
+    vol_colors = [
+        ChartColor.STAGE_2A if c >= o else ChartColor.STAGE_4
+        for c, o in zip(plot_df["Close"], plot_df["Open"])
+    ]
+    ax2.bar(
+        plot_df.index, plot_df["Volume"], color=vol_colors, width=4, alpha=0.75
+    )
+    ax2.plot(
+        plot_df.index,
+        plot_df["Volume"].rolling(10).mean(),
+        color=ChartColor.VOLUME_AVG,
+        linewidth=1.2,
+        label="10W Avg Vol",
+    )
     ax2.set_ylabel("Volume")
     ax2.legend(loc="upper left", fontsize=8)
 
@@ -242,7 +316,7 @@ def save_master_dashboard(
     current_results: list[dict],
     benchmark_status: str,
     output_dir: str = "output",
-    lookback_weeks: int = 12
+    lookback_weeks: int = 12,
 ) -> str:
     """
     Generates a single Master Weekly Portfolio Dashboard (MASTER_DASHBOARD_dd-mm-yyyy.png)
@@ -250,13 +324,15 @@ def save_master_dashboard(
     1) Left Panel: 12-Week Historical Stage Heatmap across all ETFs & Stocks
     2) Right Panel: Top Actionable Picks ranked by Deploy % and Mansfield RS
     """
-    output_dir = f"{output_dir}/master"
-    os.makedirs(output_dir, exist_ok=True)
+    master_dir = os.path.join(output_dir, "master")
+    os.makedirs(master_dir, exist_ok=True)
     date_str = datetime.now().strftime("%d-%m-%Y")
-    file_path = os.path.join(output_dir, f"MASTER_DASHBOARD_{date_str}.png")
+    file_path = os.path.join(master_dir, f"MASTER_DASHBOARD_{date_str}.png")
 
     df = history_df.copy()
-    df["Date_DT"] = pd.to_datetime(df["Confirmed_Week"], format="%d-%m-%Y", errors="coerce")
+    df["Date_DT"] = pd.to_datetime(
+        df["Confirmed_Week"], format="%d-%m-%Y", errors="coerce"
+    )
     df = df.dropna(subset=["Date_DT"]).sort_values("Date_DT")
 
     recent_dates = sorted(df["Date_DT"].unique())[-lookback_weeks:]
@@ -275,32 +351,32 @@ def save_master_dashboard(
         return 0
 
     df_recent["Stage_Code"] = df_recent["Stage"].apply(stage_to_code)
-    pivot_codes = df_recent.pivot(index="Ticker", columns="Date_DT", values="Stage_Code")
+    pivot_codes = df_recent.pivot(
+        index="Ticker", columns="Date_DT", values="Stage_Code"
+    )
 
     curr_df = pd.DataFrame(current_results)
     curr_df["Sort_Rank"] = curr_df["Deploy_%"] * 100 + curr_df["Mansfield_RS"]
-    ordered_tickers = (
-        curr_df.sort_values(["Type", "Sort_Rank"], ascending=[True, False])["Ticker"]
-        .tolist()
-    )
+    ordered_tickers = curr_df.sort_values(
+        ["Type", "Sort_Rank"], ascending=[True, False]
+    )["Ticker"].tolist()
     ordered_tickers = [t for t in ordered_tickers if t in pivot_codes.index]
     pivot_codes = pivot_codes.loc[ordered_tickers]
 
-    cmap_colors = {
-        0: "#ef4444",  # Stage 4 (Red)
-        1: "#f59e0b",  # Stage 1 / 3 / Chop (Amber)
-        2: "#e76ecd",  # Early Breakout / Weak RS (Mint)
-        3: "#9ff787",  # Stage 2B Extended (Sky Blue)
-        4: "#16a34a",  # Stage 2A Buy Zone (Emerald Green)
+    # Single source of truth for both heatmap cells and legend patches
+    stage_palette = {
+        4: (ChartColor.STAGE_2A, "Stage 2A (Buy Zone)"),
+        3: (ChartColor.STAGE_2B, "Stage 2B (Extended)"),
+        2: (ChartColor.STAGE_1B_WEAK, "Early 1B / Weak RS"),
+        1: (ChartColor.STAGE_1_3_CHOP, "Stage 1 Base / Stage 3 Top"),
+        0: (ChartColor.STAGE_4, "Stage 4 (Avoid / Exit)"),
     }
 
     n_tickers = len(pivot_codes)
     fig_height = max(9.5, n_tickers * 0.34 + 2.5)
     plt.style.use("seaborn-v0_8-whitegrid")
     fig, (ax_heat, ax_picks) = plt.subplots(
-        1, 2,
-        figsize=(17, fig_height),
-        gridspec_kw={"width_ratios": [1.15, 1.0]}
+        1, 2, figsize=(17, fig_height), gridspec_kw={"width_ratios": [1.15, 1.0]}
     )
 
     # --- Left Panel: 12-Week Stage Transition Heatmap ---
@@ -308,15 +384,30 @@ def save_master_dashboard(
     for r_idx, ticker in enumerate(pivot_codes.index):
         for c_idx, dt in enumerate(pivot_codes.columns):
             val = pivot_codes.loc[ticker, dt]
-            color = "#e5e7eb" if pd.isna(val) else cmap_colors.get(int(val), "#e5e7eb")
-            rect = plt.Rectangle((c_idx, r_idx), 1, 1, facecolor=color, edgecolor="white", linewidth=1.2)
+            if pd.isna(val):
+                color = ChartColor.MISSING_DATA
+            else:
+                color = stage_palette.get(int(val), (ChartColor.MISSING_DATA, ""))[0]
+            rect = plt.Rectangle(
+                (c_idx, r_idx),
+                1,
+                1,
+                facecolor=color,
+                edgecolor="white",
+                linewidth=1.2,
+            )
             ax_heat.add_patch(rect)
 
     ax_heat.set_xlim(0, n_cols)
     ax_heat.set_ylim(0, n_tickers)
     ax_heat.invert_yaxis()
     ax_heat.set_xticks(np.arange(n_cols) + 0.5)
-    ax_heat.set_xticklabels([d.strftime("%d %b") for d in pivot_codes.columns], rotation=45, ha="right", fontsize=8.5)
+    ax_heat.set_xticklabels(
+        [d.strftime("%d %b") for d in pivot_codes.columns],
+        rotation=45,
+        ha="right",
+        fontsize=8.5,
+    )
     ax_heat.set_yticks(np.arange(n_tickers) + 0.5)
     ax_heat.set_yticklabels(pivot_codes.index, fontsize=9, fontweight="bold")
     ax_heat.set_title(
@@ -324,17 +415,20 @@ def save_master_dashboard(
         fontsize=12,
         fontweight="bold",
         loc="left",
-        pad=12
+        pad=12,
     )
 
     legend_patches = [
-        Patch(facecolor="#16a34a", label="Stage 2A (Buy Zone)"),
-        Patch(facecolor="#38bdf8", label="Stage 2B (Extended)"),
-        Patch(facecolor="#6ee7b7", label="Early 1B / Weak RS"),
-        Patch(facecolor="#f59e0b", label="Stage 1 Base / Stage 3 Top"),
-        Patch(facecolor="#ef4444", label="Stage 4 (Avoid / Exit)"),
+        Patch(facecolor=color, label=label)
+        for color, label in stage_palette.values()
     ]
-    ax_heat.legend(handles=legend_patches, loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=3, fontsize=8.5)
+    ax_heat.legend(
+        handles=legend_patches,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.07),
+        ncol=3,
+        fontsize=8.5,
+    )
 
     # --- Right Panel: Top Actionable Picks Table ---
     ax_picks.set_axis_off()
@@ -342,7 +436,10 @@ def save_master_dashboard(
         ["Deploy_%", "Mansfield_RS"], ascending=[False, False]
     )
     header_text = f"WEEKLY ACTIONABLE DEPLOYMENT PICKS ({date_str})\n"
-    header_text += f"Total Watchlist: {len(curr_df)}  |  Actionable Signals: {len(actionable)}\n"
+    header_text += (
+        f"Total Watchlist: {len(curr_df)}  |  Actionable Signals:"
+        f" {len(actionable)}\n"
+    )
     header_text += "=" * 68 + "\n"
 
     if actionable.empty:
@@ -353,33 +450,49 @@ def save_master_dashboard(
         )
     else:
         lines = [
-            f"{'TICKER':<15} {'TYPE':<6} {'STAGE':<14} {'DEPLOY':<7} {'RS':<7} {'EXIT <':<8}",
-            "-" * 68
+            (
+                f"{'TICKER':<15} {'TYPE':<6} {'STAGE':<14} {'DEPLOY':<7} {'RS':<7}"
+                f" {'EXIT <':<8}"
+            ),
+            "-" * 68,
         ]
         for _, r in actionable.iterrows():
             short_stage = str(r["Stage"]).split("(")[0].strip()
             flip_star = " *" if r.get("Transition") else ""
             lines.append(
-                f"{r['Ticker']:<15} {r['Type']:<6} {short_stage:<14} {str(r['Deploy_%']) + '%':<7} "
-                f"{r['Mansfield_RS']:>+6.1f}  {r['Exit_Alert']:>7.2f}{flip_star}"
+                f"{r['Ticker']:<15} {r['Type']:<6} {short_stage:<14}"
+                f" {str(r['Deploy_%']) + '%':<7} {r['Mansfield_RS']:>+6.1f} "
+                f" {r['Exit_Alert']:>7.2f}{flip_star}"
             )
         lines.append("-" * 68)
         lines.append("* Indicates a NEW stage transition flip this week.")
         lines.append("\nEXECUTION REMINDER:")
-        lines.append("1. Deploy Tranche 1 on Monday (9:30-10:30 AM IST) for Stage 2A.")
-        lines.append("2. For Stage 2B, deploy starter % and hold rest for 10W SMA dip.")
-        lines.append("3. Set GTT exit alerts at the 'EXIT <' price (30W SMA - 1x ATR).")
+        lines.append(
+            "1. Deploy Tranche 1 on Monday (9:30-10:30 AM IST) for Stage 2A."
+        )
+        lines.append(
+            "2. For Stage 2B, deploy starter % and hold rest for 10W SMA dip."
+        )
+        lines.append(
+            "3. Set GTT exit alerts at the 'EXIT <' price (30W SMA - 1x ATR)."
+        )
         body_text = "\n".join(lines)
 
     ax_picks.text(
-        0.02, 0.98,
+        0.02,
+        0.98,
         header_text + body_text,
         transform=ax_picks.transAxes,
         fontsize=9.5,
         family="monospace",
         verticalalignment="top",
-        color="#111827",
-        bbox=dict(boxstyle="round,pad=0.8", facecolor="#f8fafc", edgecolor="#cbd5e1", linewidth=1.5)
+        color=ChartColor.PRICE_CLOSE,
+        bbox=dict(
+            boxstyle="round,pad=0.8",
+            facecolor=ChartColor.CARD_BG,
+            edgecolor=ChartColor.CARD_BORDER,
+            linewidth=1.5,
+        ),
     )
 
     plt.tight_layout()
