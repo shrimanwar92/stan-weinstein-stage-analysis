@@ -10,8 +10,12 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
-import shutil
+from pathlib import Path
+import fitz  # PyMuPDF
+from datetime import date, datetime, timedelta
+import pytz
 
+IST = pytz.timezone("Asia/Kolkata")
 
 class ChartColor(str, Enum):
     # Stage Primary Colors (Badges, Heatmap Cells, Legends)
@@ -36,6 +40,74 @@ class ChartColor(str, Enum):
     VOLUME_AVG = "#374151"      # Charcoal
     CARD_BG = "#f8fafc"         # Off-White
     CARD_BORDER = "#cbd5e1"     # Cool Gray
+
+
+def get_anchor_friday_ist(now_ist: datetime | None = None) -> date:
+    """
+    Returns Friday's date if today is Friday (at/after 15:30 IST),
+    otherwise returns the most recent completed Friday in IST.
+    """
+    now = now_ist.astimezone(IST) if now_ist else datetime.now(IST)
+    today = now.date()
+
+    # weekday(): Monday=0 ... Friday=4, Saturday=5, Sunday=6
+    days_since_friday = (today.weekday() - 4) % 7
+    last_friday = today - timedelta(days=days_since_friday)
+
+    if today.weekday() == 4:
+        market_close = now.replace(hour=15, minute=30, second=0, microsecond=0)
+        if now < market_close:
+            return today - timedelta(days=7)
+        return today
+
+    return last_friday
+
+def build_stage_report_pdf(
+    master_image_path: str | Path,
+    child_dir: str | Path = "output/child",
+    master_dir: str | Path = "output/master",
+    report_date_str: str | None = None,
+) -> Path:
+    """
+    Creates a single PDF report in `master_dir` named `STAGE_REPORT_<dd-mm-yyyy>.pdf`
+    containing the Master Dashboard first, followed by all individual ticker PNGs
+    at full native resolution without quality loss.
+    """
+    master_img = Path(master_image_path)
+    if not master_img.exists():
+        raise FileNotFoundError(f"Master dashboard not found: {master_img}")
+
+    if report_date_str is None:
+        report_date_str = get_anchor_friday_ist().strftime("%d-%m-%Y")
+
+    out_master_dir = Path(master_dir)
+    out_master_dir.mkdir(parents=True, exist_ok=True)
+    pdf_path = out_master_dir / f"STAGE_REPORT_{report_date_str}.pdf"
+
+    child_path = Path(child_dir)
+    child_images = (
+        sorted(child_path.glob("*.png"), key=lambda p: p.name.lower())
+        if child_path.exists()
+        else []
+    )
+
+    ordered_images = [master_img] + [
+        p for p in child_images if p.resolve() != master_img.resolve()
+    ]
+
+    doc = fitz.open()
+    try:
+        for img_file in ordered_images:
+            with fitz.open(str(img_file)) as img_doc:
+                rect = img_doc[0].rect
+                page = doc.new_page(width=rect.width, height=rect.height)
+                page.insert_image(rect, filename=str(img_file))
+
+        doc.save(str(pdf_path), deflate=True)
+    finally:
+        doc.close()
+
+    return pdf_path
 
 
 def _get_stage_theme(stage: str) -> tuple[str, str]:
@@ -64,7 +136,6 @@ def save_stage_chart(
     - 10W SMA, 30W SMA, 20W Resistance, ATR Exit Floor, and 8-week trend cone
     """
     child_dir = os.path.join(output_dir, "child")
-    shutil.rmtree(child_dir)
     os.makedirs(child_dir, exist_ok=True)
     clean_ticker = ticker.replace(".", "_").replace("^", "")
     file_path = os.path.join(child_dir, f"{clean_ticker}.png")
@@ -328,7 +399,8 @@ def save_master_dashboard(
     """
     master_dir = os.path.join(output_dir, "master")
     os.makedirs(master_dir, exist_ok=True)
-    date_str = datetime.now().strftime("%d-%m-%Y")
+    anchor_friday = get_anchor_friday_ist()
+    date_str = anchor_friday.strftime("%d-%m-%Y")
     file_path = os.path.join(master_dir, f"MASTER_DASHBOARD_{date_str}.png")
 
     df = history_df.copy()

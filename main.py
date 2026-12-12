@@ -5,8 +5,9 @@ import pytz
 import yfinance as yf
 import pandas as pd
 import numpy as np
-from chart_generator import save_stage_chart, save_master_dashboard
+from chart_generator import save_stage_chart, save_master_dashboard, get_anchor_friday_ist, build_stage_report_pdf
 import configparser
+from pathlib import Path
 
 
 def fetch_with_retry(ticker: str, period: str = "2y", retries: int = 3) -> pd.DataFrame:
@@ -353,18 +354,10 @@ if __name__ == "__main__":
     # Step 3: Sync stage_history.csv & enrich latest week with Stage Streaks & Flips
     full_history_df, latest_results = sync_history_and_enrich(all_snapshots, output_dir="output")
 
-    # Step 4: Generate Master Weekly Dashboard Image (Heatmap + Top Picks)
-    dashboard_path = save_master_dashboard(
-        history_df=full_history_df,
-        current_results=latest_results,
-        benchmark_status=bench_status,
-        output_dir="output",
-        lookback_weeks=12
-    )
-    print(f"\nSaved Master Weekly Dashboard -> {dashboard_path}")
-
-    # Step 5: Generate Individual Charts (Set to True to generate only for actionable/Stage 2 tickers)
+    # Step 4: Generate Individual Charts (Set to True to generate only for actionable/Stage 2 tickers)
     ONLY_PLOT_ACTIONABLE = False
+    child_chart_paths: list[Path] = []
+    
     for analysis_data in latest_results:
         symbol = analysis_data["Ticker"]
         if ONLY_PLOT_ACTIONABLE and analysis_data["Deploy_%"] == 0 and "Stage 2" not in analysis_data["Stage"]:
@@ -379,7 +372,24 @@ if __name__ == "__main__":
                 forecast_weeks=8,
                 output_dir="output"
             )
+            child_chart_paths.append(Path(saved_path))
             print(f"Saved chart -> {saved_path}")
+
+    dashboard_path = save_master_dashboard(
+        history_df=full_history_df,
+        current_results=latest_results,
+        benchmark_status=bench_status,
+        output_dir="output",
+        lookback_weeks=12
+    )
+    print(f"\nSaved Master Weekly Dashboard -> {dashboard_path}")
+
+    report_pdf_path = build_stage_report_pdf(
+        master_image_path=dashboard_path,
+        child_dir="output/child",
+        master_dir="output/master",
+        report_date_str=get_anchor_friday_ist().strftime("%d-%m-%Y"),
+    )
 
     print("\n--- Weekly Top Deployment Signals ---")
     summary_df = pd.DataFrame(latest_results)
