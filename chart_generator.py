@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 from matplotlib.patches import Patch
 import matplotlib.pyplot as plt
+import shutil
 
 
 class ChartColor(str, Enum):
@@ -63,6 +64,7 @@ def save_stage_chart(
     - 10W SMA, 30W SMA, 20W Resistance, ATR Exit Floor, and 8-week trend cone
     """
     child_dir = os.path.join(output_dir, "child")
+    shutil.rmtree(child_dir)
     os.makedirs(child_dir, exist_ok=True)
     clean_ticker = ticker.replace(".", "_").replace("^", "")
     file_path = os.path.join(child_dir, f"{clean_ticker}.png")
