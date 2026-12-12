@@ -24,6 +24,7 @@ def save_stage_chart(
     - Historical Stage 2A (Buy) & Stage 4 (Exit) markers from stage_history.csv
     - 10W SMA, 30W SMA, 20W Resistance, ATR Exit Floor, and 8-week trend cone
     """
+    output_dir = f"{output_dir}/child"
     os.makedirs(output_dir, exist_ok=True)
     clean_ticker = ticker.replace(".", "_").replace("^", "")
     file_path = os.path.join(output_dir, f"{clean_ticker}.png")
@@ -249,6 +250,7 @@ def save_master_dashboard(
     1) Left Panel: 12-Week Historical Stage Heatmap across all ETFs & Stocks
     2) Right Panel: Top Actionable Picks ranked by Deploy % and Mansfield RS
     """
+    output_dir = f"{output_dir}/master"
     os.makedirs(output_dir, exist_ok=True)
     date_str = datetime.now().strftime("%d-%m-%Y")
     file_path = os.path.join(output_dir, f"MASTER_DASHBOARD_{date_str}.png")
@@ -287,8 +289,8 @@ def save_master_dashboard(
     cmap_colors = {
         0: "#ef4444",  # Stage 4 (Red)
         1: "#f59e0b",  # Stage 1 / 3 / Chop (Amber)
-        2: "#6ee7b7",  # Early Breakout / Weak RS (Mint)
-        3: "#38bdf8",  # Stage 2B Extended (Sky Blue)
+        2: "#e76ecd",  # Early Breakout / Weak RS (Mint)
+        3: "#9ff787",  # Stage 2B Extended (Sky Blue)
         4: "#16a34a",  # Stage 2A Buy Zone (Emerald Green)
     }
 

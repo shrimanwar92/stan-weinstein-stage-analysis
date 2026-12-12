@@ -6,6 +6,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 from chart_generator import save_stage_chart, save_master_dashboard
+import configparser
 
 
 def fetch_with_retry(ticker: str, period: str = "2y", retries: int = 3) -> pd.DataFrame:
@@ -308,39 +309,16 @@ def sync_history_and_enrich(all_snapshots: list[dict], output_dir: str = "output
 if __name__ == "__main__":
     benchmark_symbol = "^NSEI"
 
-    # Customize your 8-10 ETFs + 20-30 Liquid Stocks watchlist here
-    watchlist = [
-        # --- ETFs (8-10 Core & Sector Funds) ---
-        {"ticker": "NIFTYBEES.NS",   "type": "ETF"},
-        {"ticker": "JUNIORBEES.NS",  "type": "ETF"},
-        {"ticker": "MID150BEES.NS",  "type": "ETF"},
-        {"ticker": "BANKBEES.NS",    "type": "ETF"},
-        {"ticker": "ITBEES.NS",      "type": "ETF"},
-        {"ticker": "PHARMABEES.NS",  "type": "ETF"},
-        {"ticker": "MON100.NS",      "type": "ETF"},
-        {"ticker": "GOLDBEES.NS",    "type": "ETF"},
-        # --- High-Liquidity Stocks (20-30 Nifty 50 / Next 50 Leaders) ---
-        {"ticker": "RELIANCE.NS",    "type": "STOCK"},
-        {"ticker": "TCS.NS",         "type": "STOCK"},
-        {"ticker": "HDFCBANK.NS",    "type": "STOCK"},
-        {"ticker": "ICICIBANK.NS",   "type": "STOCK"},
-        {"ticker": "INFY.NS",        "type": "STOCK"},
-        {"ticker": "BHARTIARTL.NS",  "type": "STOCK"},
-        {"ticker": "SBIN.NS",        "type": "STOCK"},
-        {"ticker": "LT.NS",          "type": "STOCK"},
-        {"ticker": "ITC.NS",         "type": "STOCK"},
-        {"ticker": "HINDUNILVR.NS",  "type": "STOCK"},
-        {"ticker": "AXISBANK.NS",    "type": "STOCK"},
-        {"ticker": "KOTAKBANK.NS",   "type": "STOCK"},
-        {"ticker": "BAJFINANCE.NS",  "type": "STOCK"},
-        {"ticker": "MARUTI.NS",      "type": "STOCK"},
-        {"ticker": "M&M.NS",         "type": "STOCK"},
-        {"ticker": "SUNPHARMA.NS",   "type": "STOCK"},
-        {"ticker": "TITAN.NS",       "type": "STOCK"},
-        {"ticker": "NTPC.NS",        "type": "STOCK"},
-        {"ticker": "TATAMOTORS.NS",  "type": "STOCK"},
-        {"ticker": "TRENT.NS",       "type": "STOCK"},
-    ]
+    config = configparser.ConfigParser(allow_no_value=True)
+    # Preserve uppercase ticker names (configparser lowercases keys by default)
+    config.optionxform = str
+    config.read("watchlist.ini")
+
+    watchlist = []
+    for asset_type in ["ETF", "STOCK"]:
+        if asset_type in config:
+            for ticker in config[asset_type]:
+                watchlist.append({"ticker": ticker, "type": asset_type})    
 
     # Step 1: Download & prepare benchmark data once
     bench_raw = fetch_with_retry(benchmark_symbol, period="2y")
